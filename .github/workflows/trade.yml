@@ -1,9 +1,7 @@
 name: btc-futures-bot
 
 on:
-  schedule:
-    - cron: "0 6 * * *"      # كل يوم 6 صباحًا UTC (8 القاهرة)
-  workflow_dispatch: {}       # تشغيل يدوي من تبويب Actions
+  workflow_dispatch: {}   # تشغيل يدوي بس — الجدولة اليومية اتقفلت (Bybit بتحجب سيرفرات GitHub)
 
 permissions:
   contents: write
