@@ -1,15 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-بوت بيتكوين على العقود الآجلة (Bybit USDT Perpetual) — نفس قاعدة المتوسطات.
-
-القاعدة: متوسط ٤ أسابيع > متوسط ١٢ أسبوع  →  مركز LONG
-        متوسط ٤ أسابيع < متوسط ١٢ أسبوع  →  خروج / SHORT
-
-المفاتيح: تقرأ من متغيرات البيئة BYBIT_API_KEY و BYBIT_API_SECRET.
-لا تحفظ المفاتيح في الشات ولا في GitHub.
-"""
-import argparse, hashlib, hmac, json, os, sys, time, urllib.parse, urllib.request
+import argparse, hashlib, hmac, json, os, sys, time, urllib.parse, urllib.request, urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://api.bytick.com"
@@ -33,8 +24,16 @@ def bybit(path, params, key, secret):
     req = urllib.request.Request(BASE + path + "?" + qs, headers={
         "X-BAPI-API-KEY": key, "X-BAPI-TIMESTAMP": ts, "X-BAPI-RECV-WINDOW": "5000",
         "X-BAPI-SIGN": sign, "X-BAPI-SIGN-TYPE": "2"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace")
+        print(f"[bybit] {path} -> HTTP {e.code}: {body[:300]}")
+        return {"retCode": -1, "retMsg": f"HTTP {e.code}", "result": {}}
+    except Exception as e:
+        print(f"[bybit] {path} -> {e}")
+        return {"retCode": -1, "retMsg": str(e), "result": {}}
 
 
 def get_prices():
@@ -79,13 +78,15 @@ def main():
     side = pos["side"] if pos else "Flat"
     print("position:", side, pos.get("size") if pos else "")
 
-    bybit("/v5/position/set-leverage", {"category": "linear", "symbol": SYMBOL,
-                                        "buyLeverage": str(LEVERAGE), "sellLeverage": str(LEVERAGE)},
-          key, secret)
+    lv = bybit("/v5/position/set-leverage", {"category": "linear", "symbol": SYMBOL,
+                                             "buyLeverage": str(LEVERAGE), "sellLeverage": str(LEVERAGE)},
+               key, secret)
+    if lv.get("retCode") not in (0, None):
+        print("leverage not changed:", lv.get("retMsg"))
 
     def qty_for_margin():
         r = bybit("/v5/market/instruments-info", {"category": "linear", "symbol": SYMBOL}, key, secret)
-        info = r["result"]["list"][0]
+        info = (r.get("result") or {}).get("list")[0]
         lot = float(info["lotSizeFilter"]["qtyStep"])
         margin = MARGIN_USDT
         if margin <= 0:
@@ -94,6 +95,7 @@ def main():
                 margin = float(w["result"]["list"][0]["totalAvailableBalance"])
             except Exception:
                 margin = 0.0
+            print(f"available balance: ${margin:.2f}")
         q = int((margin * LEVERAGE) / price / lot) * lot
         return round(q, 6)
 
@@ -108,11 +110,11 @@ def main():
         return
     side_o, qty, kind = order
     print(f"signal {kind}: {side_o} {qty} {SYMBOL} (x{LEVERAGE})")
+    if qty <= 0:
+        print("qty is 0 - balance too small for the minimum order")
+        return
     if a.dry:
         print("(dry-run)")
-        return
-    if qty <= 0:
-        print("qty is 0 — balance too small for the minimum order")
         return
     body = {"category": "linear", "symbol": SYMBOL, "side": side_o, "orderType": "Market",
             "qty": str(qty), "timeInForce": "IOC", "reduceOnly": False}
