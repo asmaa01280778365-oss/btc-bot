@@ -1,0 +1,23 @@
+name: btc-futures-bot
+
+on:
+  schedule:
+    - cron: "0 6 * * *"      # كل يوم 6 صباحًا UTC (8 القاهرة)
+  workflow_dispatch: {}       # تشغيل يدوي من تبويب Actions
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run bot
+        env:
+          BYBIT_API_KEY: ${{ secrets.BYBIT_API_KEY }}
+          BYBIT_API_SECRET: ${{ secrets.BYBIT_API_SECRET }}
+        run: python btc_futures_bot.py
