@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
+# Bybit USDT-perp bot: DOGEUSDT, 4/12-week MA crossover, x50 leverage, all balance as margin.
 import argparse, hashlib, hmac, json, os, sys, time, urllib.parse, urllib.request, urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://api.bytick.com"
-SYMBOL = "BTCUSDT"
-LEVERAGE = 30
-MARGIN_USDT = 0.0
+SYMBOL = "DOGEUSDT"
+LEVERAGE = 50
+MARGIN_USDT = 0.0      # 0 = use all available balance
 FAST, SLOW = 4, 12
+CG = "https://api.coingecko.com/api/v3/coins/dogecoin/market_chart?vs_currency=usd&days=120&interval=daily"
 
 
 def creds():
@@ -37,8 +38,7 @@ def bybit(path, params, key, secret):
 
 
 def get_prices():
-    url = "https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=120&interval=daily"
-    req = urllib.request.Request(url, headers={"User-Agent": "btc-futures-bot/1.0"})
+    req = urllib.request.Request(CG, headers={"User-Agent": "bot/1.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
         pts = json.loads(r.read().decode())["prices"]
     daily = []
@@ -58,8 +58,7 @@ def sma(v, n):
 
 def position(key, secret):
     r = bybit("/v5/position/list", {"category": "linear", "symbol": SYMBOL}, key, secret)
-    lst = (r.get("result") or {}).get("list") or []
-    for p in lst:
+    for p in (r.get("result") or {}).get("list") or []:
         if float(p.get("size") or 0) != 0:
             return p
     return None
@@ -73,7 +72,7 @@ def main():
 
     wk, price = get_prices()
     f, s = sma(wk, FAST), sma(wk, SLOW)
-    print(f"BTC ${price:,.0f} | MA{FAST} {f:,.0f} | MA{SLOW} {s:,.0f}")
+    print(f"DOGE ${price:.4f} | MA{FAST} {f:.4f} | MA{SLOW} {s:.4f}")
     pos = position(key, secret)
     side = pos["side"] if pos else "Flat"
     print("position:", side, pos.get("size") if pos else "")
@@ -101,9 +100,9 @@ def main():
 
     order = None
     if f > s and side in ("Flat", "Sell"):
-        q = qty_for_margin(); order = ("Buy", q, "LONG")
+        order = ("Buy", qty_for_margin(), "LONG")
     elif f < s and side in ("Flat", "Buy"):
-        q = qty_for_margin(); order = ("Sell", q, "SHORT")
+        order = ("Sell", qty_for_margin(), "SHORT")
 
     if not order:
         print("signal: HOLD")
